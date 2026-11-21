@@ -27,7 +27,9 @@ export const HOME = {
       // (RNZ, say) show up too, not just what Music Assistant is playing.
       { entity: 'media_player.kitchen', name: 'Kitchen', direct: 'media_player.kitchen_kitchen' },
       { entity: 'media_player.family_room', name: 'Kids room', direct: 'media_player.family_room_family_room' },
-      { entity: 'media_player.living_room_3', name: 'Stereo' },
+      // The stereo's own WiiM entity: shows what's playing from the WiiM app, and keeps the
+      // stereo usable here if Music Assistant loses track of it. WiiM can't join a Sonos group.
+      { entity: 'media_player.living_room_3', name: 'Stereo', direct: 'media_player.family_room_stereo', family: 'wiim' },
       { entity: 'media_player.bedroom', name: 'Bedroom', direct: 'media_player.bedroom_bedroom' },
     ],
     profiles: [

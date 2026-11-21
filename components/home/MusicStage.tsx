@@ -10,7 +10,7 @@ import { friendlyError, playSource, Source } from '../../lib/musicLibrary';
 import { HomeIcons } from './icons';
 import {
   MasterVolume, PLAYERS, SPEAKERS, ShuffleButton, VolumeStepper, describeMedia, inStream, media,
-  playingOutsideMA, setOverride, useArt, setSpeakerIn, useMainPlayer, useOverrideVersion, useStreams,
+  playingOutsideMA, setOverride, useArt, canJoinStream, maMissing, usable, setSpeakerIn, useMainPlayer, useOverrideVersion, useStreams,
 } from './music';
 
 const SOURCES = HOME.music.sources as unknown as Source[];
@@ -119,7 +119,7 @@ const RoomTiles: React.FC = () => {
   const direct = useEntities(SPEAKERS.map(s => s.direct || ''));
   const streams = useStreams();
   const main = streams[0];
-  const outside = (i: number) => playingOutsideMA(direct[i]) && states[i]?.state !== 'playing';
+  const outside = (i: number) => (playingOutsideMA(direct[i]) && states[i]?.state !== 'playing') || (maMissing(states[i]) && usable(direct[i]));
 
   const toggle = (i: number) => {
     const sp = SPEAKERS[i];
@@ -133,9 +133,9 @@ const RoomTiles: React.FC = () => {
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
       {SPEAKERS.map((sp, i) => {
         const e = states[i];
-        const offline = !e || e.state === 'unavailable';
+        const offline = maMissing(e) && !usable(direct[i]);
         const on = inStream(main, sp.entity);
-        const cantJoin = !!main?.direct && !sp.direct;
+        const cantJoin = !canJoinStream(main, sp) || (maMissing(e) && !main?.direct);
         const elsewhere = !on && streams.slice(1).some(st => st.members.includes(sp.entity));
         const src = outside(i) ? direct[i] : e;
         const muted = !!src?.attributes.is_volume_muted;

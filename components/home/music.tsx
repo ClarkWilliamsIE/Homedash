@@ -10,11 +10,21 @@ export const media = (service: string, entityId: string, data?: Record<string, a
   callService('media_player', service, data, { entity_id: entityId });
 
 
-export type Speaker = { entity: string; name: string; direct?: string };
+export type Speaker = { entity: string; name: string; direct?: string; family?: string };
 export const SPEAKERS = HOME.music.speakers as Speaker[];
 
 /** Music Assistant's players first, then each speaker's own Sonos entity (only counted when
  *  something outside Music Assistant is playing on it, like RNZ from the Sonos app). */
+/** Speakers can only be grouped outside Music Assistant with the same brand (Sonos with Sonos). */
+const familyOf = (sp?: Speaker) => sp?.family || 'sonos';
+const directSpeaker = (entity: string) => SPEAKERS.find(s => s.direct === entity);
+/** Can this speaker be added to this stream? */
+export const canJoinStream = (stream: Stream | undefined, sp: Speaker) =>
+  !stream?.direct || (!!sp.direct && familyOf(sp) === familyOf(directSpeaker(stream.entity)));
+/** Music Assistant has lost the speaker, but its own entity is still there. */
+export const maMissing = (e?: HassEntity) => !e || e.state === 'unavailable';
+export const usable = (e?: HassEntity) => !!e && e.state !== 'unavailable';
+
 export const PLAYERS: { entity: string; name: string; directFor?: string }[] = [
   { entity: HOME.music.group, name: 'kitchen & kids room' },
   ...SPEAKERS.map(s => ({ entity: s.entity, name: s.name.toLowerCase() })),
@@ -386,7 +396,7 @@ export const inStream = (stream: Stream | undefined, speaker: string) => {
 export const setSpeakerIn = (stream: Stream, sp: Speaker, on: boolean, group?: HassEntity) => {
   setOverride(sp.entity, { on, stream: stream.entity, at: Date.now() });
   if (stream.direct) {
-    if (!sp.direct) return;
+    if (!canJoinStream(stream, sp)) return;
     if (on) callService('media_player', 'join', { group_members: [sp.direct] }, { entity_id: stream.entity });
     else if (sp.direct === stream.entity) media('media_pause', stream.entity);
     else callService('media_player', 'unjoin', undefined, { entity_id: sp.direct });
@@ -417,7 +427,9 @@ export const SpeakerMixer: React.FC<{ compact?: boolean }> = ({ compact }) => {
   const direct = useEntities(speakers.map(s => s.direct || ''));
   const streams = useStreams();
   const main = streams[0];
-  const outside = (i: number) => playingOutsideMA(direct[i]) && states[i]?.state !== 'playing';
+  // Use the speaker's own entity when something outside Music Assistant is on it, or when Music
+  // Assistant has lost the speaker altogether.
+  const outside = (i: number) => (playingOutsideMA(direct[i]) && states[i]?.state !== 'playing') || (maMissing(states[i]) && usable(direct[i]));
 
   const toggle = (i: number) => {
     const sp = speakers[i];
@@ -432,9 +444,9 @@ export const SpeakerMixer: React.FC<{ compact?: boolean }> = ({ compact }) => {
     <ul className={compact ? 'space-y-1.5' : 'space-y-2.5'}>
       {speakers.map((sp, i) => {
         const e = states[i];
-        const offline = !e || e.state === 'unavailable';
+        const offline = maMissing(e) && !usable(direct[i]);
         const on = inStream(main, sp.entity);
-        const cantJoin = !!main?.direct && !sp.direct;
+        const cantJoin = !canJoinStream(main, sp) || (maMissing(e) && !main?.direct);
         const src = outside(i) ? direct[i] : e;
         const muted = !!src?.attributes.is_volume_muted;
         const vol = Math.round((src?.attributes.volume_level ?? 0) * 100);
@@ -473,7 +485,7 @@ const StreamSpeakers: React.FC<{ stream: Stream }> = ({ stream }) => {
   const group = useEntity(HOME.music.group);
   return (
     <div className="flex flex-wrap gap-1.5 mt-2">
-      {SPEAKERS.filter(sp => !stream.direct || sp.direct).map(sp => {
+      {SPEAKERS.filter(sp => canJoinStream(stream, sp)).map(sp => {
         const on = inStream(stream, sp.entity);
         return (
           <button key={sp.entity} aria-pressed={on} onClick={() => setSpeakerIn(stream, sp, !on, group)}
