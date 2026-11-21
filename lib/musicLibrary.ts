@@ -81,7 +81,11 @@ export const MANAGED_PLAYERS = [HOME.music.group, ...HOME.music.speakers.map(s =
 /** Podcasts and radio don't use Spotify, so they can play alongside it. */
 const notSpotify = (e: any) => /^(podcastfeed|https?:)/.test(String(e?.attributes?.media_content_id || ''));
 
-export interface Source { name: string; mediaId: string; mediaType: string; spotify?: boolean; fallbackUrl?: boolean }
+export interface Source { name: string; mediaId: string; mediaType: string; spotify?: boolean; fallbackUrl?: boolean; shuffle?: boolean }
+
+/** Things that always play shuffled, however they're started (the "Good" playlist). */
+const alwaysShuffled = (uri: string) =>
+  (HOME.music.sources as unknown as Source[]).some(s => s.shuffle && s.mediaId === uri);
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const isSpotifyLimit = (e: any) => /simultaneous streams|one stream|only one|already playing/i.test(String(e?.message || e?.error?.message || e || ''));
@@ -138,6 +142,7 @@ export async function playSource(src: Source, speakers: string[]) {
   // Take the speakers out of whatever they were part of first, so the new choice doesn't
   // replace the music in the rest of that group.
   await call('media_player', 'unjoin', undefined, speakers).catch(() => {});
+  if (src.shuffle) await call('media_player', 'shuffle_set', { shuffle: true }, lead).catch(() => {});
   try {
     const go = () => call('music_assistant', 'play_media', { media_id: src.mediaId, media_type: src.mediaType, enqueue: 'replace' }, lead);
     if (src.spotify) await startSpotify(id => speakers.includes(id), go);
@@ -163,6 +168,9 @@ export async function play(target: string, item: MediaItem, enqueue: 'replace' |
   if (!hass) throw new Error('Not connected to Home Assistant');
   const go = () => hass.callService('music_assistant', 'play_media', { media_id: item.uri, media_type: item.kind, enqueue }, { entity_id: target });
   if (enqueue !== 'replace') { await go(); return; }
+  if (alwaysShuffled(item.uri)) {
+    await hass.callService('media_player', 'shuffle_set', { shuffle: true }, { entity_id: target }).catch(() => {});
+  }
   const groupMembers: string[] = hass.states[HOME.music.group]?.attributes.group_members || [];
   const sameStream = (id: string) =>
     id === target ||

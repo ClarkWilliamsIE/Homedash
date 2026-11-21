@@ -110,16 +110,39 @@ export const useArt = (e?: HassEntity | null) => {
 // Music Assistant drops a player to "idle" the moment it's paused (Sonos can't hold its
 // stream), but it keeps the queue and the song. Show that as paused, so Play picks up where it
 // left off, rather than the page going blank. Only for a few hours, and once per song.
+// Only for songs this device actually saw playing: after a restart Music Assistant leaves old
+// song titles on idle speakers, and those mustn't come back as "paused".
 const RESUME_FOR_MS = 3 * 3600e3;
+const SEEN_KEY = 'homedash_seen_playing';
+type Seen = Record<string, { title: string; at: number }>;
+let seenPlaying: Seen = (() => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '{}') || {}; } catch { return {}; } })();
+let seenSaved = 0;
+const notePlaying = (e: HassEntity) => {
+  const title = String(e.attributes.media_title || '');
+  const prev = seenPlaying[e.entity_id];
+  seenPlaying[e.entity_id] = { title, at: Date.now() };
+  // Save at most once a minute, or straight away when the song changes.
+  if (!prev || prev.title !== title || Date.now() - seenSaved > 60e3) {
+    seenSaved = Date.now();
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(seenPlaying)); } catch { /* ignore */ }
+  }
+};
+/** Forget what was playing (the "Reset music" button). */
+export const forgetPlaying = () => {
+  seenPlaying = {};
+  try { localStorage.removeItem(SEEN_KEY); } catch { /* ignore */ }
+};
 const resumable = () => {
   const seen = new Set<string>();
   return (e: HassEntity | undefined, i: number): HassEntity | undefined => {
     if (!e || PLAYERS[i].directFor) return e;
     const a = e.attributes;
     const key = `${a.media_title}|${a.media_artist}`;
+    if (e.state === 'playing') notePlaying(e);
     if (e.state === 'playing' || e.state === 'paused') { seen.add(key); return e; }
     if (e.state !== 'idle' || !a.media_title || !a.active_queue) return e;
-    if (Date.now() - Date.parse(e.last_changed) > RESUME_FOR_MS || seen.has(key)) return e;
+    const was = seenPlaying[e.entity_id];
+    if (!was || was.title !== a.media_title || Date.now() - was.at > RESUME_FOR_MS || seen.has(key)) return e;
     seen.add(key);
     return { ...e, state: 'paused' };
   };

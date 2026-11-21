@@ -41,7 +41,7 @@ export const HOME = {
     sources: [
       // Played through Music Assistant on whichever speakers you pick.
       { name: 'RNZ National', mediaId: 'http://radionz-ice.streamguys.com/national.mp3', mediaType: 'radio', fallbackUrl: true },
-      { name: '"Good" playlist', mediaId: 'library://playlist/56', mediaType: 'playlist', spotify: true },
+      { name: '"Good" playlist', mediaId: 'library://playlist/56', mediaType: 'playlist', spotify: true, shuffle: true },
       { name: 'But Why podcast', mediaId: 'podcastfeed--uxKFdKCE://podcast/spodcastsvprnetbutwhy', mediaType: 'podcast' },
     ],
   },
