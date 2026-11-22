@@ -19,6 +19,12 @@ export const HOME = {
 
   partyMode: 'input_boolean.party_mode',
 
+  /** Smart plugs, shown on the Lights screen. `confirmOff` asks for a second tap before cutting
+   *  the power, so a wash can't be switched off by a stray tap. */
+  appliances: [
+    { entity: 'switch.washing_machine', name: 'Washing machine', place: 'Laundry', confirmOff: true },
+  ] as { entity: string; name: string; place?: string; confirmOff?: boolean }[],
+
   music: {
     /** The Music Assistant sync group shown as "Now playing". */
     group: 'media_player.kitchen_family_room',
