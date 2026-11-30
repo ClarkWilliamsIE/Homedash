@@ -163,6 +163,39 @@ export async function playSource(src: Source, speakers: string[]) {
  * Spotify only allows one stream at a time, so any other of our speakers that's
  * playing is paused first. Errors are passed back so the screen can show them.
  */
+/** Play something on a chosen set of speakers: take them out of whatever they were in, start
+ *  it on the first, then bring the others in. Remembers the choice for next time. */
+export async function playOn(item: MediaItem, speakers: string[], shuffle: boolean) {
+  const hass = hassStore.get();
+  if (!hass) throw new Error('Not connected to Home Assistant');
+  if (!speakers.length) throw new Error('Pick at least one speaker');
+  const [lead, ...rest] = speakers;
+  const call = (domain: string, service: string, data: any, entity_id: string | string[]) =>
+    hass.callService(domain, service, data, { entity_id });
+  await call('media_player', 'unjoin', undefined, speakers).catch(() => {});
+  await call('media_player', 'shuffle_set', { shuffle: shuffle || alwaysShuffled(item.uri) }, lead).catch(() => {});
+  await startSpotify(id => speakers.includes(id), () =>
+    call('music_assistant', 'play_media', { media_id: item.uri, media_type: item.kind, enqueue: 'replace' }, lead));
+  if (rest.length) {
+    await new Promise(r => setTimeout(r, 1500));
+    await call('media_player', 'join', { group_members: rest }, lead);
+  }
+  saveSpeakerChoice(speakers);
+}
+
+const SPEAKER_KEY = 'homedash_source_speakers';
+/** The speakers last chosen for "Play something" or the Jukebox. */
+export const lastSpeakerChoice = (): string[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem(SPEAKER_KEY) || 'null');
+    if (Array.isArray(v) && v.length) return v;
+  } catch { /* ignore */ }
+  return [(HOME.music.speakers as any[])[0].entity];
+};
+export const saveSpeakerChoice = (speakers: string[]) => {
+  try { localStorage.setItem(SPEAKER_KEY, JSON.stringify(speakers)); } catch { /* ignore */ }
+};
+
 export async function play(target: string, item: MediaItem, enqueue: 'replace' | 'add' = 'replace') {
   const hass = hassStore.get();
   if (!hass) throw new Error('Not connected to Home Assistant');
