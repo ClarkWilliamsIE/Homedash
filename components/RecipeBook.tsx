@@ -10,6 +10,7 @@ import { startCooking } from '../lib/cooking';
 import { startTimer, TIME_PATTERN, toSeconds } from '../lib/timers';
 import { Btn, Icon, PageTitle, Pill, Sheet, useIsPhone } from './ui';
 import { HomeIcons } from './home/icons';
+import { IngredientRow, fromRows, sectionName, sections, toRows } from '../lib/ingredientGroups';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -71,9 +72,11 @@ const scaleIngredient = (amountStr: string, factor: number): string => {
 // --- Pasting a block of ingredients or method ---
 const UNICODE_FRACTIONS: Record<string, string> = { '½': '1/2', '¼': '1/4', '¾': '3/4', '⅓': '1/3', '⅔': '2/3' };
 const UNITS = 'cups?|c|tbsp|tbs|tablespoons?|tsp|teaspoons?|g|grams?|kg|ml|l|litres?|liters?|oz|lb|pinch|handful|cloves?|cans?|tins?|packets?|bunch(?:es)?|slices?|sprigs?';
-export const parseIngredientLine = (line: string): Ingredient | null => {
+export const parseIngredientLine = (line: string): IngredientRow | null => {
   let s = line.replace(/^[\s•*\-–]+/, '').trim();
   if (!s) return null;
+  const heading = sectionName(s);
+  if (heading) return { amount: '', unit: '', item: heading, isHeader: true };
   s = s.replace(/[½¼¾⅓⅔]/g, c => ` ${UNICODE_FRACTIONS[c]}`).replace(/\s+/g, ' ').trim();
   const m = s.match(new RegExp(`^((?:\\d+\\s)?\\d+(?:[./]\\d+)?(?:\\s?-\\s?\\d+(?:[./]\\d+)?)?)\\s*(${UNITS})?\\.?\\s+(?:of\\s+)?(.+)$`, 'i'));
   if (!m) return { amount: '', unit: '', item: s };
@@ -172,13 +175,20 @@ const CookMode: React.FC<{ recipe: Recipe; scale: number; onClose: () => void }>
       </footer>
 
       <Sheet open={showIngredients} onClose={() => setShowIngredients(false)} title="Ingredients">
-        <ul className="divide-y divide-slate-100 pb-2">
-          {recipe.ingredients.map((ing, idx) => (
-            <li key={idx} className="py-3 text-lg text-slate-800">
-              <span className="font-semibold text-indigo-700 mr-2">{scaleIngredient(ing.amount, scale)} {ing.unit}</span>{ing.item}
-            </li>
+        <div className="pb-2">
+          {sections(recipe.ingredients).map((sec, si) => (
+            <div key={si}>
+              {sec.group && <h3 className="pt-4 pb-1 font-semibold text-indigo-700">{sec.group}</h3>}
+              <ul className="divide-y divide-slate-100">
+                {sec.items.map((ing, idx) => (
+                  <li key={idx} className="py-3 text-lg text-slate-800">
+                    <span className="font-semibold text-indigo-700 mr-2">{scaleIngredient(ing.amount, scale)} {ing.unit}</span>{ing.item}
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
-        </ul>
+        </div>
       </Sheet>
     </div>
   );
@@ -228,8 +238,12 @@ const RecipeView: React.FC<{
         {recipe.ingredients.map((ing, idx) => {
           const isPantry = hiddenIngredients.includes(ing.item.toLowerCase().trim());
           const amount = `${scaleIngredient(ing.amount, scale)} ${ing.unit}`.trim();
+          const prevGroup = idx > 0 ? recipe.ingredients[idx - 1].group || '' : '';
+          const heading = (ing.group || '') !== prevGroup ? (ing.group || 'Everything else') : null;
           return (
-            <li key={idx} className="flex items-center gap-2 py-2.5">
+            <React.Fragment key={idx}>
+            {heading && <li className="pt-4 pb-1.5 font-display text-lg text-indigo-700">{heading}</li>}
+            <li className="flex items-center gap-2 py-2.5">
               <span className="flex-1 min-w-0 text-[16px] leading-snug text-slate-800">
                 {amount && <span className="font-semibold text-indigo-700 mr-1.5">{amount}</span>}
                 {ing.item}
@@ -250,6 +264,7 @@ const RecipeView: React.FC<{
                 <Icon.Plus className="w-4 h-4" />
               </button>
             </li>
+            </React.Fragment>
           );
         })}
       </ul>
@@ -349,7 +364,7 @@ const siteName = (url: string) => {
 // --- Add / edit form ---
 interface FormState {
   id: string; name: string; imageUrl: string; tags: string;
-  ingredients: Ingredient[]; instructions: Instruction[];
+  ingredients: IngredientRow[]; instructions: Instruction[];
   isFavorite: boolean; isNew: boolean;
   sourceUrl: string;
 }
@@ -393,7 +408,7 @@ const RecipeForm: React.FC<{
       if (data.imageUrl) setFile(null);
       set({
         name: data.name || f.name || '',
-        ingredients: data.ingredients?.length ? data.ingredients : [{ amount: '', unit: '', item: '' }],
+        ingredients: data.ingredients?.length ? toRows(data.ingredients) : [{ amount: '', unit: '', item: '' }],
         instructions: data.instructions?.length ? data.instructions : [{ text: '', isHeader: false }],
         tags: data.tags || f.tags || '',
         imageUrl: data.imageUrl || f.imageUrl || '',
@@ -421,7 +436,7 @@ const RecipeForm: React.FC<{
 
   const applyPaste = () => {
     if (paste === 'ingredients') {
-      const parsed = pasteText.split(/\n+/).map(parseIngredientLine).filter(Boolean) as Ingredient[];
+      const parsed = pasteText.split(/\n+/).map(parseIngredientLine).filter(Boolean) as IngredientRow[];
       set({ ingredients: [...f.ingredients.filter(i => i.item.trim()), ...parsed] });
     } else if (paste === 'method') {
       set({ instructions: [...f.instructions.filter(i => i.text.trim()), ...parseMethod(pasteText)] });
@@ -522,7 +537,12 @@ const RecipeForm: React.FC<{
             <button type="button" onClick={() => { setPaste('ingredients'); setPasteText(''); }} className="text-sm font-semibold text-indigo-700">Paste a list</button>
           </div>
           <div className="space-y-2">
-            {f.ingredients.map((ing, i) => (
+            {f.ingredients.map((ing, i) => ing.isHeader ? (
+              <div key={i} className="flex gap-2 pt-2">
+                <input aria-label="Section heading" placeholder="Section, e.g. Sauce or To serve" className={`${field} flex-1 min-w-0 !bg-indigo-50 font-semibold text-indigo-800`} value={ing.item} onChange={e => updateIng(i, 'item', e.target.value)} />
+                <button type="button" aria-label="Remove section heading" onClick={() => set({ ingredients: f.ingredients.filter((_, j) => j !== i) })} className="w-10 shrink-0 text-slate-400 hover:text-rose-600 text-lg">✕</button>
+              </div>
+            ) : (
               <div key={i} className="flex gap-2">
                 <input aria-label="Amount" placeholder="2" className={`${field} !w-16 !px-2 text-center`} value={ing.amount} onChange={e => updateIng(i, 'amount', e.target.value)} />
                 <input aria-label="Unit" placeholder="cups" className={`${field} !w-20 !px-2 text-center`} value={ing.unit} onChange={e => updateIng(i, 'unit', e.target.value)} />
@@ -530,7 +550,13 @@ const RecipeForm: React.FC<{
                 <button type="button" aria-label="Remove ingredient" onClick={() => set({ ingredients: f.ingredients.filter((_, j) => j !== i) })} className="w-10 shrink-0 text-slate-400 hover:text-rose-600 text-lg">✕</button>
               </div>
             ))}
-            <Btn type="button" variant="ghost" size="sm" onClick={() => set({ ingredients: [...f.ingredients, { amount: '', unit: '', item: '' }] })} icon={<Icon.Plus className="w-4 h-4" />}>Add ingredient</Btn>
+            <div className="flex flex-wrap gap-1">
+              <Btn type="button" variant="ghost" size="sm" onClick={() => set({ ingredients: [...f.ingredients, { amount: '', unit: '', item: '' }] })} icon={<Icon.Plus className="w-4 h-4" />}>Add ingredient</Btn>
+              <Btn type="button" variant="ghost" size="sm" onClick={() => set({ ingredients: [...f.ingredients, { amount: '', unit: '', item: '', isHeader: true }, { amount: '', unit: '', item: '' }] })} icon={<Icon.Plus className="w-4 h-4" />}>Add section</Btn>
+            </div>
+            {!f.ingredients.some(i => i.isHeader) && f.ingredients.length > 4 && (
+              <p className="text-sm text-slate-500">Tip: add a section (like Sauce or To serve) to split the list. Ingredients below a section belong to it.</p>
+            )}
           </div>
         </div>
 
@@ -568,7 +594,7 @@ const RecipeForm: React.FC<{
         title={paste === 'ingredients' ? 'Paste ingredients' : 'Paste the method'}
         footer={<Btn size="lg" className="w-full" onClick={applyPaste} disabled={!pasteText.trim()}>Add {paste === 'ingredients' ? 'ingredients' : 'steps'}</Btn>}
       >
-        <p className="text-sm text-slate-500 mb-3">{paste === 'ingredients' ? 'One ingredient per line, like "2 cups flour". Amounts and units are split out for you.' : 'One step per line. Lines ending in a colon become section headings.'}</p>
+        <p className="text-sm text-slate-500 mb-3">{paste === 'ingredients' ? 'One ingredient per line, like "2 cups flour". Amounts and units are split out for you. A line like "Sauce:" starts a section.' : 'One step per line. Lines ending in a colon become section headings.'}</p>
         <textarea autoFocus rows={10} className="w-full rounded-2xl bg-slate-100 p-4 text-[16px] outline-none focus:bg-white focus:ring-2 focus:ring-indigo-200" value={pasteText} onChange={e => setPasteText(e.target.value)} />
       </Sheet>
     </Sheet>
@@ -648,7 +674,7 @@ const RecipeBook: React.FC<RecipeBookProps> = ({
   const saveForm = async (f: FormState, file?: File) => {
     const data = {
       name: f.name.trim(),
-      ingredients: f.ingredients.filter(i => i.item.trim() !== ''),
+      ingredients: fromRows(f.ingredients),
       instructions: f.instructions.filter(i => i.text.trim() !== ''),
       tags: f.tags.split(',').map(s => s.trim()).filter(Boolean),
       imageUrl: f.imageUrl || `https://picsum.photos/seed/${encodeURIComponent(f.name)}/800/600`,
@@ -663,7 +689,7 @@ const RecipeBook: React.FC<RecipeBookProps> = ({
     editing: true,
     initial: {
       id: r.id, name: r.name, imageUrl: r.imageUrl, tags: r.tags.join(', '),
-      ingredients: r.ingredients.length ? [...r.ingredients] : [{ amount: '', unit: '', item: '' }],
+      ingredients: r.ingredients.length ? toRows(r.ingredients) : [{ amount: '', unit: '', item: '' }],
       instructions: r.instructions.length ? [...r.instructions] : [{ text: '', isHeader: false }],
       isFavorite: !!r.isFavorite, isNew: !!r.isNew,
       sourceUrl: r.sourceUrl || '',

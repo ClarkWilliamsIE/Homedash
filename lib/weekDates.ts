@@ -25,9 +25,15 @@ export const stampMeal = (day: string, meal: Recipe, now = new Date()): Recipe =
  * and removes meals whose day has been. Returns the same object when nothing changed.
  */
 export function tidyPlan(plan: WeeklyPlan, now = new Date()): WeeklyPlan {
+  return tidyPlanWithPast(plan, now).plan;
+}
+
+/** As tidyPlan, and also returns the meals that came off because their day has been. */
+export function tidyPlanWithPast(plan: WeeklyPlan, now = new Date()): { plan: WeeklyPlan; past: Recipe[] } {
   const today = isoDay(now);
   const weekStart = addDays(now, -now.getDay());
   let changed = false;
+  const past: Recipe[] = [];
   const next: WeeklyPlan = {};
   for (const day of Object.keys(plan)) {
     const kept: Recipe[] = [];
@@ -38,10 +44,31 @@ export function tidyPlan(plan: WeeklyPlan, now = new Date()): WeeklyPlan {
         m = { ...m, plannedFor: isoDay(addDays(weekStart, idx < 0 ? 0 : idx)) };
         changed = true;
       }
-      if (m.plannedFor! < today) { changed = true; continue; }
+      if (m.plannedFor! < today) { changed = true; past.push(m); continue; }
       kept.push(m);
     }
     next[day] = kept;
   }
-  return changed ? next : plan;
+  return { plan: changed ? next : plan, past };
+}
+
+/** How long a dinner that's been and gone stays under "Earlier this week". */
+const KEEP_PAST_DAYS = 7;
+
+/** Everything is synced in one sheet cell, so a past meal keeps only what's needed to find its
+ *  recipe again (a one-off meal keeps its few items, as it has no recipe to look up). */
+const slim = (r: Recipe): Recipe => ({
+  id: r.id, name: r.name, plannedFor: r.plannedFor, imageUrl: r.imageUrl, tags: [],
+  instructions: [], ingredients: r.isCustom ? r.ingredients : [], ...(r.isCustom ? { isCustom: true } : {}),
+});
+
+/** Adds newly past meals (no duplicates) and drops ones older than a week, newest first.
+ *  Returns the same array when nothing changed. */
+export function keepPast(list: Recipe[], added: Recipe[], now = new Date()): Recipe[] {
+  const cutoff = isoDay(addDays(now, -KEEP_PAST_DAYS));
+  const key = (r: Recipe) => `${r.id}@${r.plannedFor || ''}`;
+  const seen = new Set(list.map(key));
+  const merged = [...list, ...added.filter(r => !seen.has(key(r))).map(slim)].filter(r => (r.plannedFor || '') >= cutoff);
+  if (merged.length === list.length && merged.every((r, i) => r === list[i])) return list;
+  return merged.sort((a, b) => (b.plannedFor || '').localeCompare(a.plannedFor || ''));
 }

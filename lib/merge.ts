@@ -31,6 +31,9 @@ export interface SyncState {
   settings: HomeSettings | null;
   /** Which New World product the family buys for each shopping-list item. */
   nwChoices: NwChoice[];
+  /** Dinners from the last week that have come off the plan, so a recipe isn't lost when
+   *  the family cooks a different night's meal instead. Each keeps its plannedFor date. */
+  pastMeals: Recipe[];
 }
 
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -47,6 +50,7 @@ export const pack = (s: Partial<SyncState>): SyncState => ({
   tvProgress: s.tvProgress || [],
   settings: s.settings ?? null,
   nwChoices: s.nwChoices || [],
+  pastMeals: s.pastMeals || [],
 });
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -79,6 +83,7 @@ export function mergeList<T>(base: T[], local: T[], remote: T[], key: (t: T) => 
 
 const byId = (x: { id: string }) => x.id;
 const self = (s: string) => s;
+const pastKey = (r: Recipe) => `${r.id}@${r.plannedFor || ''}`;
 
 export function mergeState(baseIn: SyncState, localIn: SyncState, remoteIn: SyncState): SyncState {
   const base = pack(baseIn), local = pack(localIn), remote = pack(remoteIn);
@@ -101,5 +106,6 @@ export function mergeState(baseIn: SyncState, localIn: SyncState, remoteIn: Sync
     // Settings are saved as a whole: if this device changed them, its version wins.
     settings: same(local.settings, base.settings) ? remote.settings : local.settings,
     nwChoices: mergeList<NwChoice>(base.nwChoices, local.nwChoices, remote.nwChoices, byId),
+    pastMeals: mergeList<Recipe>(base.pastMeals, local.pastMeals, remote.pastMeals, pastKey),
   });
 }

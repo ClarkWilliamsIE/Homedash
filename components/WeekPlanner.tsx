@@ -1,6 +1,7 @@
 // components/WeekPlanner.tsx
 // The week's dinners, starting from today. Tap a meal to view it, move it to another day,
-// or take it off the plan; tap "Add" on a day to choose a recipe.
+// cook it tonight instead (it swaps with tonight's), or take it off the plan; tap "Add" on a
+// day to choose a recipe. Dinners from the last week stay listed under "Earlier this week".
 
 import React, { useState } from 'react';
 import { Recipe, WeeklyPlan } from '../types';
@@ -16,6 +17,10 @@ interface WeekPlannerProps {
   onRemoveMeal: (day: string, recipeId: string) => void;
   onUpdateMeal: (day: string, meal: Recipe) => void;
   onMoveMeal: (source: string, target: string, recipeId: string) => void;
+  onSwapWithTonight: (day: string, recipeId: string) => void;
+  pastMeals: Recipe[];
+  onReplanPast: (meal: Recipe, day: string) => void;
+  onDismissPast: (meal: Recipe) => void;
   onViewRecipe: (recipe: Recipe) => void;
   onResetWeek: () => void;
   onOpenShopping: () => void;
@@ -23,12 +28,13 @@ interface WeekPlannerProps {
 }
 
 const WeekPlanner: React.FC<WeekPlannerProps> = ({
-  weeklyPlan, recipes, onAddMeal, onRemoveMeal, onUpdateMeal, onMoveMeal, onViewRecipe, onResetWeek, onOpenShopping, shoppingLeft,
+  weeklyPlan, recipes, onAddMeal, onRemoveMeal, onUpdateMeal, onMoveMeal, onSwapWithTonight, pastMeals, onReplanPast, onDismissPast, onViewRecipe, onResetWeek, onOpenShopping, shoppingLeft,
 }) => {
   const [pickingDay, setPickingDay] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ day: string; recipe: Recipe } | null>(null);
   const [moving, setMoving] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [past, setPast] = useState<Recipe | null>(null);
 
   const todayIdx = new Date().getDay();
   // Today first, then the rest of the week in order.
@@ -41,6 +47,12 @@ const WeekPlanner: React.FC<WeekPlannerProps> = ({
   };
 
   const closeSheet = () => { setSelected(null); setMoving(false); setEditing(false); };
+  const today = order[0];
+  const tonightsMeals = (weeklyPlan[today] || []).map(fresh);
+  const pastLabel = (r: Recipe) => r.plannedFor
+    ? new Date(`${r.plannedFor}T12:00:00`).toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short' })
+    : '';
+  const pastList = pastMeals.map(fresh).map((r, i) => ({ ...r, plannedFor: pastMeals[i].plannedFor }));
 
   return (
     <div className="max-w-5xl mx-auto pb-16">
@@ -104,6 +116,28 @@ const WeekPlanner: React.FC<WeekPlannerProps> = ({
         })}
       </ol>
 
+      {pastList.length > 0 && (
+        <section className="mt-8">
+          <h2 className="font-display text-xl text-slate-900 px-2">Earlier this week</h2>
+          <p className="text-sm text-slate-500 px-2 mb-3">Dinners from the last 7 days. Didn't get to one? Tap it to plan it again.</p>
+          <div className="flex flex-col md:flex-row md:flex-wrap gap-2">
+            {pastList.map(meal => (
+              <button
+                key={`${meal.id}@${meal.plannedFor}`}
+                onClick={() => setPast(meal)}
+                className="flex items-center gap-3 p-1.5 pr-4 rounded-2xl bg-white/70 border border-slate-200/70 hover:bg-indigo-50 text-left md:max-w-xs min-w-0"
+              >
+                <MealPhoto meal={meal} className="w-12 h-12 rounded-xl shrink-0 opacity-80" />
+                <span className="min-w-0">
+                  <span className="block text-sm text-slate-500">{pastLabel(meal)}</span>
+                  <span className="block font-semibold text-slate-800 leading-snug line-clamp-1">{meal.name}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       {pickingDay && (
         <RecipePicker
           title={`Dinner for ${pickingDay}`}
@@ -131,6 +165,11 @@ const WeekPlanner: React.FC<WeekPlannerProps> = ({
             {selected.recipe.isCustom
               ? <Btn size="lg" className="w-full" onClick={() => setEditing(true)} icon={<Icon.Plus className="w-5 h-5" />}>Edit title and items</Btn>
               : <Btn size="lg" className="w-full" onClick={() => { onViewRecipe(selected.recipe); closeSheet(); }} icon={<Icon.Book className="w-5 h-5" />}>View recipe</Btn>}
+            {selected.day !== today && (
+              <Btn size="lg" variant="secondary" className="w-full" onClick={() => { onSwapWithTonight(selected.day, selected.recipe.id); closeSheet(); }} icon={<Icon.Week className="w-5 h-5" />}>
+                {tonightsMeals.length ? `Cook tonight (${tonightsMeals[0].name} moves to ${selected.day})` : 'Cook this tonight'}
+              </Btn>
+            )}
             <Btn size="lg" variant="secondary" className="w-full" onClick={() => setMoving(true)} icon={<Icon.Week className="w-5 h-5" />}>Move to another day</Btn>
             <Btn size="lg" variant="danger" className="w-full" onClick={() => { onRemoveMeal(selected.day, selected.recipe.id); closeSheet(); }}>Take off {selected.day}</Btn>
           </div>
@@ -147,6 +186,26 @@ const WeekPlanner: React.FC<WeekPlannerProps> = ({
             {order.filter(d => d !== selected.day).map(d => (
               <Btn key={d} size="lg" variant="secondary" onClick={() => { onMoveMeal(selected.day, d, selected.recipe.id); closeSheet(); }}>{d}</Btn>
             ))}
+          </div>
+        )}
+      </Sheet>
+
+      <Sheet open={!!past} onClose={() => setPast(null)} title={past ? past.name : ''}>
+        {past && (
+          <div className="space-y-2 pb-2">
+            <p className="text-sm text-slate-500">Planned for {pastLabel(past)}</p>
+            {!past.isCustom && (
+              <Btn size="lg" className="w-full" onClick={() => { onViewRecipe(past); setPast(null); }} icon={<Icon.Book className="w-5 h-5" />}>View recipe</Btn>
+            )}
+            <p className="text-sm font-semibold text-slate-700 pt-2">Plan it again for…</p>
+            <div className="grid grid-cols-2 gap-2">
+              {order.map((d, i) => (
+                <Btn key={d} size="lg" variant="secondary" onClick={() => { onReplanPast(past, d); setPast(null); }}>
+                  {i === 0 ? 'Tonight' : i === 1 ? 'Tomorrow' : d}
+                </Btn>
+              ))}
+            </div>
+            <Btn size="lg" variant="ghost" className="w-full" onClick={() => { onDismissPast(past); setPast(null); }}>We had it, remove from this list</Btn>
           </div>
         )}
       </Sheet>

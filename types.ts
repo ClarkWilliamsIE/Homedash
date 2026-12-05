@@ -14,6 +14,8 @@ export interface Ingredient {
   amount: string; 
   unit: string;   
   item: string;   
+  /** The recipe section it belongs to, e.g. "Sauce" or "To serve". */
+  group?: string;
 }
 
 export interface Instruction {

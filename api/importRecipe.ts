@@ -26,7 +26,29 @@ function applyCors(req: any, res: any): boolean {
   return false;
 }
 
-type Ingredient = { amount: string; unit: string; item: string };
+type Ingredient = { amount: string; unit: string; item: string; group?: string };
+
+/** "For the sauce:" / "Garnish:" lines become a section for the ingredients after them
+ *  (same rules as lib/ingredientGroups.ts in the app). */
+function sectionName(text: string): string | null {
+  const t = text.trim();
+  if (!t || t.length > 40 || /\d/.test(t)) return null;
+  const colon = /:$/.test(t);
+  const forThe = /^for (the |a |an )?\S/i.test(t) && t.length <= 30;
+  if (!colon && !forThe) return null;
+  const name = t.replace(/:$/, '').replace(/^for (the |a |an )?/i, '').trim();
+  return name ? name[0].toUpperCase() + name.slice(1) : null;
+}
+function withSections(list: Ingredient[]): Ingredient[] {
+  let group = '';
+  const out: Ingredient[] = [];
+  for (const i of list) {
+    const name = !i.amount && !i.unit ? sectionName(i.item) : null;
+    if (name) { group = name; continue; }
+    out.push(group && !i.group ? { ...i, group } : i);
+  }
+  return out;
+}
 type Instruction = { text: string; isHeader: boolean };
 
 const UNITS = [
@@ -109,7 +131,7 @@ function fromJsonLd(html: string) {
       .map((t: string) => decode(String(t))).filter(Boolean);
     return {
       name: decode(r.name || ''),
-      ingredients: asArray(r.recipeIngredient || r.ingredients).map((i: string) => parseIngredient(String(i))),
+      ingredients: withSections(asArray(r.recipeIngredient || r.ingredients).map((i: string) => parseIngredient(String(i)))),
       instructions: instructionsFrom(r.recipeInstructions),
       tags: [...new Set(tags)].slice(0, 4).join(', '),
       imageUrl: imageFrom(r.image),
@@ -126,7 +148,8 @@ async function fromGemini(url: string, html: string) {
     .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 30000);
   const ogImage = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i)?.[1] || '';
   const prompt = `Extract the recipe from this web page (${url}). Reply with JSON only, in this shape:
-{ "name": "string", "ingredients": [ { "amount": "string", "unit": "string", "item": "string" } ], "instructions": [ { "text": "string", "isHeader": boolean } ], "tags": "comma separated string", "imageUrl": "string" }
+{ "name": "string", "ingredients": [ { "amount": "string", "unit": "string", "item": "string", "group": "string" } ], "instructions": [ { "text": "string", "isHeader": boolean } ], "tags": "comma separated string", "imageUrl": "string" }
+If the recipe splits its ingredients into sections (such as "Sauce", "Marinade" or "To serve"), put the section name in each ingredient's "group"; otherwise leave "group" empty. Section headings are not ingredients.
 Page text:
 ${text}`;
   const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent', {

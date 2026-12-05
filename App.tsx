@@ -25,7 +25,8 @@ import { pack, mergeState, SyncState, ManualItem as SyncManualItem } from './lib
 import { HomeSettings, settingsStore, withDefaults } from './lib/settings';
 import { recordItem, setItemCatalog } from './lib/items';
 import { nudgeRemoteHass, startRemoteHass } from './lib/haRemote';
-import { stampMeal, tidyPlan, isoDay } from './lib/weekDates';
+import { stampMeal, tidyPlanWithPast, keepPast, isoDay } from './lib/weekDates';
+import { groupIngredients } from './lib/ingredientGroups';
 import { TvProgress, bindTvProgress, startTvTracker } from './lib/tv';
 import TvView from './components/home/TvView';
 import GardenView from './components/home/GardenView';
@@ -84,7 +85,7 @@ const readLinkParams = () => {
 const parseRecipeRows = (rows: any[][]): Recipe[] =>
   rows.map((row: any, idx: number) => {
     let ingredients: Ingredient[] = [];
-    try { ingredients = JSON.parse(row[1]); } catch { ingredients = []; }
+    try { ingredients = groupIngredients(JSON.parse(row[1])); } catch { ingredients = []; }
     let instructions: Instruction[] = [];
     try { instructions = JSON.parse(row[4]); } catch { instructions = []; }
     return {
@@ -162,6 +163,7 @@ const App: React.FC<AppProps> = ({ embedded = false }) => {
   useEffect(() => { bindTvProgress(tvProgress, setTvProgress); }, [tvProgress]);
   const [settings, setSettings] = useState<HomeSettings | null>(cached?.state.settings ?? null);
   const [nwChoices, setNwChoices] = useState<NwChoice[]>(cached?.state.nwChoices || []);
+  const [pastMeals, setPastMeals] = useState<Recipe[]>(cached?.state.pastMeals || []);
 
   // Everything the "add an item" boxes can suggest.
   useEffect(() => {
@@ -199,7 +201,7 @@ const App: React.FC<AppProps> = ({ embedded = false }) => {
   const lastSynced = useRef<SyncState | null>(cached?.base || null);
   const lastSyncedStr = useRef(cached?.base ? JSON.stringify(cached.base) : '');
   const isSaving = useRef(false);
-  const currentState = (): SyncState => pack({ weeklyPlan, notes, manualItems, hiddenIngredients, clearedIngredients, checkedIngredients, pantryHidden, tvProgress, settings, nwChoices });
+  const currentState = (): SyncState => pack({ weeklyPlan, notes, manualItems, hiddenIngredients, clearedIngredients, checkedIngredients, pantryHidden, tvProgress, settings, nwChoices, pastMeals });
   const stateRef = useRef<SyncState>(currentState());
   stateRef.current = currentState();
   const recipesRef = useRef(recipes);
@@ -216,6 +218,7 @@ const App: React.FC<AppProps> = ({ embedded = false }) => {
     setTvProgress(s.tvProgress);
     setSettings(s.settings);
     setNwChoices(s.nwChoices);
+    setPastMeals(s.pastMeals);
   };
 
   const markSynced = (s: SyncState) => {
@@ -226,7 +229,7 @@ const App: React.FC<AppProps> = ({ embedded = false }) => {
   // Keep the offline copy up to date.
   useEffect(() => {
     writeCache({ recipes, state: stateRef.current, base: lastSynced.current });
-  }, [recipes, weeklyPlan, notes, manualItems, hiddenIngredients, clearedIngredients, checkedIngredients, pantryHidden, tvProgress, settings, nwChoices, isSyncing]);
+  }, [recipes, weeklyPlan, notes, manualItems, hiddenIngredients, clearedIngredients, checkedIngredients, pantryHidden, tvProgress, settings, nwChoices, pastMeals, isSyncing]);
 
   // SILENT LOGIN: sends the PIN to the backend to get the token
   const loginSilently = useCallback(async (pinToTry?: string) => {
@@ -414,7 +417,7 @@ const App: React.FC<AppProps> = ({ embedded = false }) => {
     if (saveTimeout.current) clearTimeout(saveTimeout.current);
     saveTimeout.current = setTimeout(() => saveNow(), 1500);
     return () => clearTimeout(saveTimeout.current);
-  }, [weeklyPlan, notes, manualItems, hiddenIngredients, clearedIngredients, checkedIngredients, pantryHidden, tvProgress, settings, nwChoices, auth.token, isTokenExpired, saveNow]);
+  }, [weeklyPlan, notes, manualItems, hiddenIngredients, clearedIngredients, checkedIngredients, pantryHidden, tvProgress, settings, nwChoices, pastMeals, auth.token, isTokenExpired, saveNow]);
 
   // Back online: sign in if we couldn't before, and send anything ticked while offline.
   useEffect(() => {
@@ -603,6 +606,7 @@ const App: React.FC<AppProps> = ({ embedded = false }) => {
     navigate(View.Recipes);
   };
 
+  const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const addMeal = (d: string, r: Recipe) => setWeeklyPlan(p => ({ ...p, [d]: [...(p[d] || []), stampMeal(d, r)] }));
   const removeMeal = (d: string, id: string) => setWeeklyPlan(p => ({ ...p, [d]: p[d].filter(r => r.id !== id) }));
   const updateMeal = (d: string, meal: Recipe) => setWeeklyPlan(p => ({ ...p, [d]: p[d].map(r => r.id === meal.id ? { ...meal, plannedFor: r.plannedFor } : r) }));
@@ -623,9 +627,32 @@ const App: React.FC<AppProps> = ({ embedded = false }) => {
     document.addEventListener('visibilitychange', tick);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', tick); };
   }, []);
+  // Meals that come off are kept for a week under "Earlier this week", so if a later night's
+  // dinner was cooked early, the recipe planned for that earlier night can be planned again.
   useEffect(() => {
-    setWeeklyPlan(p => tidyPlan(p));
+    const { plan, past } = tidyPlanWithPast(weeklyPlan);
+    if (plan !== weeklyPlan) setWeeklyPlan(plan);
+    setPastMeals(m => keepPast(m, past));
   }, [weeklyPlan, todayKey]);
+  const replanPast = (meal: Recipe, day: string) => {
+    setPastMeals(m => m.filter(r => !(r.id === meal.id && r.plannedFor === meal.plannedFor)));
+    addMeal(day, meal);
+  };
+  const dismissPast = (meal: Recipe) =>
+    setPastMeals(m => m.filter(r => !(r.id === meal.id && r.plannedFor === meal.plannedFor)));
+  // Cook a later night's dinner tonight: it swaps places with tonight's, so neither is lost.
+  const swapWithTonight = (day: string, id: string) => setWeeklyPlan(p => {
+    const today = DAY_NAMES[new Date().getDay()];
+    if (day === today) return p;
+    const meal = (p[day] || []).find(r => r.id === id);
+    if (!meal) return p;
+    const tonight = p[today] || [];
+    return {
+      ...p,
+      [day]: [...(p[day] || []).filter(r => r.id !== id), ...tonight.map(r => stampMeal(day, r))],
+      [today]: [stampMeal(today, meal)],
+    };
+  });
   // "Already bought" is kept per planned meal; forget meals that have come off the plan.
   useEffect(() => {
     setClearedIngredients(c => tidyBought(weeklyPlan, c));
@@ -767,6 +794,10 @@ const App: React.FC<AppProps> = ({ embedded = false }) => {
           onRemoveMeal={removeMeal}
           onUpdateMeal={updateMeal}
           onMoveMeal={moveMeal}
+          onSwapWithTonight={swapWithTonight}
+          pastMeals={pastMeals}
+          onReplanPast={replanPast}
+          onDismissPast={dismissPast}
           onViewRecipe={openRecipe}
           onResetWeek={handleResetWeek}
           onOpenShopping={() => navigate(View.ShoppingList)}
