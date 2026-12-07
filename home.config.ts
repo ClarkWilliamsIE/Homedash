@@ -15,6 +15,7 @@ export const HOME = {
     { id: 'lounge', name: 'Lounge', entity: 'light.lounge_lights' },
     { id: 'hallway', name: 'Hallway', entity: 'light.hallway_lights' },
     { id: 'kids', name: 'Kids room', entity: 'light.kids_lights' },
+    { id: 'laundry', name: 'Laundry', entity: 'light.laundry_light' },
   ] as Room[],
 
   partyMode: 'input_boolean.party_mode',

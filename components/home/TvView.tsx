@@ -8,6 +8,7 @@ import { useEntities, useEntity } from '../../lib/hass';
 import {
   CAST_TV, MediaNode, TvProgress, canControl, currentTv, loadJellyfinPlayers, useJellyfinPlayers, useTvNotice, allTitles, browse, continueWatching, fmtMins, livePosition,
   pictureUrl, playingItemId, progressFor, saveHereProgress, setWatched, streamHere, tvControl, tvSeekBy, useTvProgress,
+  canDownloadHere, downloadHere,
 } from '../../lib/tv';
 import { HomeIcons } from './icons';
 import NewShowSearch, { FindKind } from './NewShowSearch';
@@ -205,6 +206,27 @@ const ResumeTile: React.FC<{ p: TvProgress; onError: (m: string) => void }> = ({
 
 // --- The page -----------------------------------------------------------------------------
 
+/** Save the file to this device (only on Home Assistant's own page, where Jellyfin is reachable). */
+const SaveButton: React.FC<{ node: MediaNode; onError: (m: string) => void; big?: boolean }> = ({ node, onError, big }) => {
+  const [saving, setSaving] = useState(false);
+  if (!canDownloadHere()) return null;
+  const save = () => {
+    setSaving(true);
+    downloadHere(node).catch(e => onError(e?.message || 'Couldn\'t save it')).finally(() => setTimeout(() => setSaving(false), 4000));
+  };
+  return big ? (
+    <button onClick={save} disabled={saving} title="Save the video file to this device (the original file, a few GB for a film)"
+      className="h-12 px-4 rounded-2xl text-slate-700 bg-slate-100 font-semibold flex items-center gap-1.5 disabled:opacity-60">
+      <HomeIcons.Download className="w-4 h-4" /> {saving ? 'Saving…' : 'Save to this device'}
+    </button>
+  ) : (
+    <button onClick={save} disabled={saving} aria-label={`Save ${node.title} to this device`} title="Save to this device"
+      className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 disabled:opacity-50">
+      <HomeIcons.Download className="w-5 h-5" />
+    </button>
+  );
+};
+
 const EpisodeRow: React.FC<{ ep: MediaNode; n: number; show: string; season: string; onError: (m: string) => void }> = ({ ep, n, show, season, onError }) => {
   const progress = useTvProgress();
   const p = progressFor(progress, ep);
@@ -234,6 +256,7 @@ const EpisodeRow: React.FC<{ ep: MediaNode; n: number; show: string; season: str
         </button>
         <button onClick={() => setWatched(ep, meta, !p?.done)} aria-label={p?.done ? 'Mark as not watched' : 'Mark as watched'}
           className={`sm:hidden w-10 h-10 rounded-xl flex items-center justify-center ${p?.done ? 'bg-indigo-50 text-indigo-800' : 'text-slate-400'}`}><Tick /></button>
+        <SaveButton node={ep} onError={onError} />
         <button onClick={() => play(started ? p!.pos : undefined)} disabled={starting}
           className="h-10 px-4 rounded-xl bg-indigo-700 text-white text-sm font-semibold flex items-center gap-1.5 disabled:opacity-60">
           {starting ? 'Opening…' : <><HomeIcons.Play className="w-3.5 h-3.5" /> {started ? 'Resume' : 'Play'}</>}
@@ -277,6 +300,7 @@ const MoviePage: React.FC<{ movie: MediaNode; onBack: () => void }> = ({ movie, 
               className={`h-12 px-4 rounded-2xl font-semibold flex items-center gap-1.5 ${p?.done ? 'bg-indigo-50 text-indigo-800' : 'text-slate-500 hover:bg-slate-100'}`}>
               <Tick /> {p?.done ? 'Watched' : 'Mark watched'}
             </button>
+            <SaveButton big node={movie} onError={setError} />
           </div>
           {error && <p className="mt-3 text-sm font-semibold text-rose-700">{error}</p>}
         </div>

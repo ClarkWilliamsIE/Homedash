@@ -147,6 +147,32 @@ export async function streamHere(node: MediaNode): Promise<string | null> {
   return `${location.origin}${base}Videos/${id}/master.m3u8?${q}`;
 }
 
+// --- Saving to this device ------------------------------------------------------------------
+// Jellyfin hands over the original file (same quality, no converting), fetched through Home
+// Assistant's add-on link, so it only works on Home Assistant's own page (homeassistant.local),
+// not on the website version. Films are a few GB, so best on the home WiFi.
+
+/** Whether this page can save files from Jellyfin. */
+export const canDownloadHere = () => { const h = hassStore.get(); return !!h && !h.remote; };
+
+/** Start saving an episode or film to this computer, phone or iPad. */
+export async function downloadHere(node: MediaNode): Promise<void> {
+  const hass = hassStore.get();
+  if (!hass) throw new Error('Saving needs Home Assistant. Connect to home and try again.');
+  const base = await jellyfinIngress();
+  if (!base) throw new Error('Saving works from Home Assistant\'s own page (homeassistant.local) on the home network.');
+  const res = await hass.callWS({ type: 'media_source/resolve_media', media_content_id: node.id });
+  const key = new URL(res.url).searchParams.get('api_key') || '';
+  // The file comes with its own name ("Moana 2016 1080p….mkv"), so the browser saves it as that.
+  const a = document.createElement('a');
+  a.href = `${location.origin}${base}Items/${itemId(node.id)}/Download?ApiKey=${encodeURIComponent(key)}`;
+  a.download = '';
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
 /** Save how far through something watched on this device is. */
 export const saveHereProgress = (node: MediaNode, meta: Partial<TvProgress>, pos: number, dur: number) => {
   if (!dur) return;
