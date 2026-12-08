@@ -36,12 +36,14 @@ const publish = () => {
   }, 120);
 };
 
-const send = (msg: Record<string, any>): Promise<any> => new Promise((resolve, reject) => {
+/** Send a message and wait for the answer. `__timeout` (ms, default 30 s) lets slow calls, like a
+ *  download search, wait longer; it isn't sent to Home Assistant. */
+const send = ({ __timeout, ...msg }: Record<string, any>): Promise<any> => new Promise((resolve, reject) => {
   if (!ws || ws.readyState !== WebSocket.OPEN) { reject(new Error('Not connected to Home Assistant')); return; }
   const id = ++msgId;
   pending.set(id, { resolve, reject });
   ws.send(JSON.stringify({ ...msg, id }));
-  setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(new Error('Home Assistant took too long to answer')); } }, 30000);
+  setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(new Error('Home Assistant took too long to answer')); } }, Number(__timeout) || 30000);
 });
 
 const makeHass = (): Hass => {

@@ -1,7 +1,7 @@
 // lib/sonarr.ts
 // Find TV shows and send them to Sonarr to download, through Home Assistant (see lib/arr.ts).
 
-import { arrGet, arrPost, pickProfile, posterOf, rootFolder } from './arr';
+import { arrGet, arrPost, findReleases, pickProfile, posterOf, rootFolder } from './arr';
 
 export interface ShowResult {
   tvdbId: number;
@@ -15,6 +15,10 @@ export interface ShowResult {
   status?: string;
   /** Already in Sonarr */
   inLibrary: boolean;
+  /** Sonarr's id for it, when it's already in Sonarr */
+  libraryId?: number;
+  /** Season numbers (not specials) */
+  seasonNumbers: number[];
   /** Episodes downloaded, and episodes Sonarr is after (only for shows already in Sonarr) */
   have?: number;
   want?: number;
@@ -44,6 +48,8 @@ export async function searchShows(term: string): Promise<ShowResult[]> {
       seasons: (s.seasons || []).filter((x: any) => x.seasonNumber > 0).length,
       status: s.status,
       inLibrary: !!mine,
+      libraryId: mine?.id,
+      seasonNumbers: (s.seasons || []).map((x: any) => x.seasonNumber).filter((n: number) => n > 0).sort((a: number, b: number) => a - b),
       have: mine?.statistics?.episodeFileCount,
       want: mine?.statistics?.episodeCount,
       raw: s,
@@ -51,8 +57,9 @@ export async function searchShows(term: string): Promise<ShowResult[]> {
   });
 }
 
-/** Add a show to Sonarr and start looking for its episodes straight away. */
-export async function addShow(show: ShowResult, monitor: MonitorChoice) {
+/** Add a show to Sonarr. With `search` it starts looking for episodes straight away (Sonarr picks);
+ *  without, nothing downloads until a release is chosen (or Sonarr is told to pick). */
+export async function addShow(show: ShowResult, monitor: MonitorChoice, search = true): Promise<{ id: number }> {
   const library = await arrGet('sonarr', 'series').catch(() => []);
   const [qualityProfileId, rootFolderPath] = await Promise.all([pickProfile('sonarr', library), rootFolder('sonarr')]);
   return arrPost('sonarr', 'series', {
@@ -61,6 +68,13 @@ export async function addShow(show: ShowResult, monitor: MonitorChoice) {
     rootFolderPath,
     monitored: true,
     seasonFolder: true,
-    addOptions: { monitor, searchForMissingEpisodes: true, searchForCutoffUnmetEpisodes: false },
+    addOptions: { monitor, searchForMissingEpisodes: search, searchForCutoffUnmetEpisodes: false },
   });
 }
+
+/** Everything the indexers have for one season of a show: whole-season packs and single episodes. */
+export const showReleases = (seriesId: number, season: number) =>
+  findReleases('sonarr', `seriesId=${seriesId}&seasonNumber=${season}`);
+
+/** Let Sonarr pick and download whatever's missing, as it normally would. */
+export const autoGetShow = (seriesId: number) => arrPost('sonarr', 'command', { name: 'SeriesSearch', seriesId });

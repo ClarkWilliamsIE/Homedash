@@ -1,7 +1,7 @@
 // lib/radarr.ts
 // Find films and send them to Radarr to download, through Home Assistant (see lib/arr.ts).
 
-import { arrGet, arrPost, pickProfile, posterOf, rootFolder } from './arr';
+import { arrGet, arrPost, findReleases, pickProfile, posterOf, rootFolder } from './arr';
 
 export interface MovieResult {
   tmdbId: number;
@@ -15,6 +15,8 @@ export interface MovieResult {
   poster?: string;
   /** Already in Radarr */
   inLibrary: boolean;
+  /** Radarr's id for it, when it's already in Radarr */
+  libraryId?: number;
   /** Radarr has the file */
   downloaded?: boolean;
   /** Radarr's own lookup record, sent back when adding */
@@ -40,15 +42,17 @@ export async function searchMovies(term: string): Promise<MovieResult[]> {
       overview: m.overview || undefined,
       poster: posterOf(m),
       inLibrary: !!mine,
+      libraryId: mine?.id,
       downloaded: !!mine?.hasFile,
       raw: m,
     };
   });
 }
 
-/** Add a film to Radarr and start looking for it straight away. Uses the HD-1080p profile (set up in
+/** Add a film to Radarr. With `search` it starts looking straight away (Radarr picks); without,
+ *  nothing downloads until a release is chosen (or Radarr is told to pick). Uses the HD-1080p profile (set up in
  *  Radarr as 1080p or 720p, no 4K, remuxes or disc copies, about 6 GB max for a 2-hour film). */
-export async function addMovie(movie: MovieResult) {
+export async function addMovie(movie: MovieResult, search = true): Promise<{ id: number }> {
   const library = await arrGet('radarr', 'movie').catch(() => []);
   const [qualityProfileId, rootFolderPath] = await Promise.all([pickProfile('radarr', library, 'HD-1080p'), rootFolder('radarr')]);
   return arrPost('radarr', 'movie', {
@@ -57,6 +61,12 @@ export async function addMovie(movie: MovieResult) {
     rootFolderPath,
     monitored: true,
     minimumAvailability: 'released',
-    addOptions: { searchForMovie: true, monitor: 'movieOnly' },
+    addOptions: { searchForMovie: search, monitor: 'movieOnly' },
   });
 }
+
+/** Everything the indexers have for this film. */
+export const movieReleases = (movieId: number) => findReleases('radarr', `movieId=${movieId}`);
+
+/** Let Radarr pick and download one, as it normally would. */
+export const autoGetMovie = (movieId: number) => arrPost('radarr', 'command', { name: 'MoviesSearch', movieIds: [movieId] });

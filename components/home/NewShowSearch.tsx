@@ -1,13 +1,14 @@
 // components/home/NewShowSearch.tsx
-// "Get a new show" / "Get a movie" on the TV page: search by name and send it to Sonarr (TV) or
-// Radarr (films), which find and download it. It turns up under All shows (from Jellyfin) once
-// it has finished downloading.
+// "Get a new show" / "Get a movie" on the TV page: search by name, add it to Sonarr (TV) or
+// Radarr (films), then choose which download to get (or let Sonarr/Radarr choose). It turns up
+// under All shows (from Jellyfin) once it has finished downloading.
 
 import React, { useState } from 'react';
 import { ArrNotSetUp } from '../../lib/arr';
 import { MonitorChoice, addShow, searchShows } from '../../lib/sonarr';
 import { addMovie, searchMovies } from '../../lib/radarr';
 import { HomeIcons } from './icons';
+import ReleasePicker, { PickerTarget } from './ReleasePicker';
 
 export type FindKind = 'show' | 'movie';
 
@@ -23,7 +24,10 @@ interface Found {
   libraryNote: string;
   /** Options to pick from before adding (shows), or none to add straight away (films) */
   choices: { value: MonitorChoice; label: string }[] | null;
-  add: (choice?: MonitorChoice) => Promise<unknown>;
+  /** Add it (without downloading anything yet) and say where to choose its download */
+  add: (choice?: MonitorChoice) => Promise<PickerTarget>;
+  /** Where to choose a download for it, when it's already in Sonarr/Radarr */
+  target?: PickerTarget;
 }
 
 const SHOW_CHOICES: { value: MonitorChoice; label: string }[] = [
@@ -45,7 +49,12 @@ async function find(kind: FindKind, term: string): Promise<Found[]> {
       inLibrary: s.inLibrary,
       libraryNote: s.want ? `Already getting this · ${s.have || 0} of ${s.want} episodes in` : 'Already getting this',
       choices: SHOW_CHOICES,
-      add: (c?: MonitorChoice) => addShow(s, c || 'all'),
+      add: async (c?: MonitorChoice) => {
+        const created = await addShow(s, c || 'all', false);
+        const seasons = s.seasonNumbers;
+        return { app: 'sonarr', libraryId: created.id, title: s.title, seasons, startSeason: c === 'latestSeason' ? seasons[seasons.length - 1] : seasons[0] };
+      },
+      target: s.libraryId ? { app: 'sonarr', libraryId: s.libraryId, title: s.title, seasons: s.seasonNumbers } : undefined,
     }));
   }
   return (await searchMovies(term)).map(m => ({
@@ -57,7 +66,11 @@ async function find(kind: FindKind, term: string): Promise<Found[]> {
     inLibrary: m.inLibrary,
     libraryNote: m.downloaded ? 'Already got this' : 'Already getting this · still downloading',
     choices: null,
-    add: () => addMovie(m),
+    add: async () => {
+      const created = await addMovie(m, false);
+      return { app: 'radarr', libraryId: created.id, title: m.title };
+    },
+    target: m.libraryId ? { app: 'radarr', libraryId: m.libraryId, title: m.title } : undefined,
   }));
 }
 
@@ -81,12 +94,16 @@ const ResultRow: React.FC<{ item: Found; kind: FindKind }> = ({ item, kind }) =>
   const [state, setState] = useState<'idle' | 'adding' | 'added'>(item.inLibrary ? 'added' : 'idle');
   const [justAdded, setJustAdded] = useState(false);
   const [error, setError] = useState('');
+  const [target, setTarget] = useState<PickerTarget | undefined>(item.target);
+  const [choosing, setChoosing] = useState(false);
 
   const add = async (choice?: MonitorChoice) => {
     setState('adding');
     setError('');
     try {
-      await item.add(choice);
+      const t = await item.add(choice);
+      setTarget(t);
+      setChoosing(true);
       setState('added');
       setJustAdded(true);
       setPicking(false);
@@ -106,12 +123,18 @@ const ResultRow: React.FC<{ item: Found; kind: FindKind }> = ({ item, kind }) =>
 
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {state === 'added' ? (
-            <p className="text-sm font-semibold text-indigo-800 flex items-center gap-1.5">
-              <Tick />
-              {justAdded
-                ? kind === 'show' ? 'Added. Episodes appear under All shows as they finish downloading.' : 'Added. It appears under All shows once it has downloaded.'
-                : item.libraryNote}
-            </p>
+            <>
+              <p className="text-sm font-semibold text-indigo-800 flex items-center gap-1.5">
+                <Tick />
+                {justAdded ? 'Added. Choose which download to get.' : item.libraryNote}
+              </p>
+              {target && (
+                <button onClick={() => setChoosing(true)}
+                  className="h-10 px-4 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold">
+                  Choose a download
+                </button>
+              )}
+            </>
           ) : picking && item.choices ? (
             <>
               {item.choices.map(c => (
@@ -133,6 +156,7 @@ const ResultRow: React.FC<{ item: Found; kind: FindKind }> = ({ item, kind }) =>
         </div>
         {error && <p className="mt-1.5 text-sm font-semibold text-rose-700">{error}</p>}
       </div>
+      {choosing && target && <ReleasePicker target={target} onClose={() => setChoosing(false)} />}
     </li>
   );
 };

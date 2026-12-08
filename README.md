@@ -137,6 +137,14 @@ Home Assistant and never reaches the browser. One-time setup:
    (If you already have a `rest_command:` section, add the two entries under it.)
 4. Developer Tools → YAML → **Check configuration**, then **Restart**.
 
+**Choosing the download.** After a show or film is added, Homedash lists what the download sites have
+(best first, with language, size, quality and how many people are sharing it) and you pick one. Ones
+that don't fit the settings (not in English, too big, no one sharing) are tucked away below and can
+still be picked on purpose, and **Let Sonarr/Radarr choose for me** hands it back to the app. Shows and
+films already added have a **Choose a download** button too. Sonarr and Radarr reject releases with no
+English soundtrack and avoid dual/multi-language ones (custom formats "Not English" and "Dual /
+multi-language" in their quality profiles).
+
 New shows go into Sonarr's TV folder (`/share/jellyfin/tv`) and films into Radarr's (`/share/jellyfin/movies`),
 at the quality you use most.
 
