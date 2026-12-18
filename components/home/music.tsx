@@ -385,13 +385,16 @@ export const useStreams = (): Stream[] => {
     } else if (p.entity === HOME.music.group) {
       members = SPEAKERS.map(s => s.entity).filter(id => grp.includes(id));
     } else {
-      members = [p.entity, ...SPEAKERS.map(s => s.entity).filter(id => id !== p.entity && grp.includes(id))];
+      // Music Assistant lists the group's leader first; joins and leaving go through the leader.
+      const lead = grp.length > 1 && SPEAKERS.some(s => s.entity === grp[0]) ? grp[0] : p.entity;
+      members = [lead, ...SPEAKERS.map(s => s.entity).filter(id => id !== lead && grp.includes(id))];
     }
     if (p.entity !== HOME.music.group && covered.has(members[0])) continue;
     members = members.filter(m => !covered.has(m));
     if (!members.length && p.entity !== HOME.music.group) continue;
     members.forEach(m => covered.add(m));
-    out.push({ entity: p.entity, state: e, members, direct: !!p.directFor, name: listNames(members) || p.name });
+    const entity = !p.directFor && p.entity !== HOME.music.group ? members[0] : p.entity;
+    out.push({ entity, state: e, members, direct: !!p.directFor, name: listNames(members) || p.name });
   }
   return out;
 };
@@ -440,9 +443,15 @@ export const setSpeakerIn = (stream: Stream, sp: Speaker, on: boolean, group?: H
       .then(() => callService('media_player', 'join', { group_members: [id] }, { entity_id: stream.entity }));
     return;
   }
-  if (id === stream.entity) { media('media_pause', id); return; }
-  callService('media_player', 'unjoin', undefined, { entity_id: id });
-  if (!SYNC_GROUP_MEMBERS.includes(id) || !(group?.attributes.group_members || []).includes(id)) media('media_pause', id);
+  if (stream.entity === HOME.music.group) {
+    callService('media_player', 'unjoin', undefined, { entity_id: id });
+    if (!SYNC_GROUP_MEMBERS.includes(id) || !(group?.attributes.group_members || []).includes(id)) media('media_pause', id);
+    return;
+  }
+  // Home Assistant's "Music: take a speaker out" script: the rest keep playing (if this speaker
+  // was leading, the music moves to the next one first), and it's paused only once it has left.
+  if (stream.members.length > 1) { callService('script', 'music_speaker_off', { speaker: id }); return; }
+  media('media_pause', id);
 };
 
 /** Every speaker with an on/off switch (in or out of the main music) and its own volume. */
