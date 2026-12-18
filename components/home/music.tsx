@@ -44,6 +44,7 @@ const STATIONS: [RegExp, string][] = [
   [/radionz.*national/i, 'RNZ National'],
   [/radionz.*concert/i, 'RNZ Concert'],
   [/radionz/i, 'RNZ'],
+  [/mediaworks\.nz\/chx_/i, 'Channel X'],
 ];
 
 /** Title and second line for what's playing; radio streams often come with neither. */
