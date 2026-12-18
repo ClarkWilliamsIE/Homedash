@@ -33,11 +33,13 @@ export const PLAYERS: { entity: string; name: string; directFor?: string }[] = [
 
 const active = (e?: HassEntity) => !!e && (e.state === 'playing' || e.state === 'paused');
 
-/** Playing on the Sonos itself, not streamed to it by Music Assistant. */
+/** Playing on the speaker itself (Sonos or WiiM app), not streamed to it by Music Assistant.
+ *  Music Assistant sends to every speaker over AirPlay, which the Sonos reports as source
+ *  "AirPlay" and the WiiM as "wiimu_airplay"; older streams came from its :8097 address. */
 export const playingOutsideMA = (e?: HassEntity) => {
   if (!active(e)) return false;
   const id = String(e!.attributes.media_content_id || '');
-  return e!.attributes.source !== 'AirPlay' && !/airplay:|:8097\//.test(id);
+  return e!.attributes.source !== 'AirPlay' && !/airplay|:8097\//i.test(id);
 };
 
 const STATIONS: [RegExp, string][] = [
