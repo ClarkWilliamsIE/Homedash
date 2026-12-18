@@ -431,11 +431,12 @@ export const setSpeakerIn = (stream: Stream, sp: Speaker, on: boolean, group?: H
   const id = sp.entity;
   if (on) {
     if (id === stream.entity) return;
-    // A speaker already in another group has to leave it before it can join this one.
-    const elsewhere = (group?.attributes.group_members || []).includes(id) && stream.entity !== HOME.music.group;
-    Promise.resolve(elsewhere ? callService('media_player', 'unjoin', undefined, { entity_id: id }) : null)
+    // A speaker still in another group (even a stopped one left over from earlier) has to
+    // leave it before it can join this one, so always take it out first.
+    const inSyncGroup = (group?.attributes.group_members || []).includes(id) && stream.entity === HOME.music.group;
+    Promise.resolve(inSyncGroup ? null : callService('media_player', 'unjoin', undefined, { entity_id: id }))
       .catch(() => {})
-      .then(() => new Promise(r => setTimeout(r, elsewhere ? 600 : 0)))
+      .then(() => new Promise(r => setTimeout(r, inSyncGroup ? 0 : 600)))
       .then(() => callService('media_player', 'join', { group_members: [id] }, { entity_id: stream.entity }));
     return;
   }

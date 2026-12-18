@@ -136,7 +136,8 @@ const RoomTiles: React.FC = () => {
         const offline = maMissing(e) && !usable(direct[i]);
         const on = inStream(main, sp.entity);
         const cantJoin = !canJoinStream(main, sp) || (maMissing(e) && !main?.direct);
-        const elsewhere = !on && streams.slice(1).some(st => st.members.includes(sp.entity));
+        // Only music that's actually playing counts; a stopped group left over from earlier doesn't.
+        const elsewhere = !on && streams.slice(1).some(st => st.state.state === 'playing' && st.members.includes(sp.entity));
         const src = outside(i) ? direct[i] : e;
         const muted = !!src?.attributes.is_volume_muted;
         const vol = Math.round((src?.attributes.volume_level ?? 0) * 100);
